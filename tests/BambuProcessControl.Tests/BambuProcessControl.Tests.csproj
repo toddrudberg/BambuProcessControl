@@ -7,6 +7,6 @@
     <TreatWarningsAsErrors>true</TreatWarningsAsErrors>
   </PropertyGroup>
   <ItemGroup>
-    <ProjectReference Include="../../src/BambuProcessControl/BambuProcessControl.csproj" />
+    <ProjectReference Include="../../src/BambuProcessControl.Core/BambuProcessControl.Core.csproj" />
   </ItemGroup>
 </Project>

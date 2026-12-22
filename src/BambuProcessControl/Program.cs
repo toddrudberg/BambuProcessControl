@@ -41,10 +41,10 @@ try
         }
         default:
             Console.WriteLine("BambuProcessControl (.NET 10)\n" +
-                "  compare <source.3mf> <destination.3mf> <new-differences.csv>\n" +
-                "  plan <source.3mf> <destination.3mf> <new-selection.json>\n" +
-                "  transfer <source.3mf> <destination.3mf> <new-output.3mf> <selection.json>\n" +
-                "  verify <source.3mf> <destination.3mf> <output.3mf> <selection.json>\n" +
+                "  compare <source.3mf> <target.3mf> <new-differences.csv>\n" +
+                "  plan <source.3mf> <target.3mf> <new-selection.json>\n" +
+                "  transfer <source.3mf> <target.3mf> <new-output.3mf> <selection.json>\n" +
+                "  verify <source.3mf> <target.3mf> <output.3mf> <selection.json>\n" +
                 "Selection is a JSON array of exact source process override names. Outputs must not exist.");
             return args.Length == 0 ? 0 : 2;
     }

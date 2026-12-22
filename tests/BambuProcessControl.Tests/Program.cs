@@ -102,6 +102,80 @@ try
             Throws(() => Project.Verify(source, destination, output, ["wall_loops"]));
         }
     });
+    Run("Shared model exposes all parameters and guards every selection path", () =>
+    {
+        var (source, destination) = Pair("model");
+        var session = ComparisonSession.Load(source, destination);
+        Assert(session.Rows.Count == 9, "All parameters must remain visible, including metadata and unsafe source overrides");
+        var wall = session.Rows.Single(r => r.Name == "wall_loops");
+        Assert(wall.IsLostOverride && wall.IsEligible && wall.Category == ParameterCategory.Process, "Lost override classification");
+        foreach (var row in session.Rows.Where(r => !r.IsEligible))
+        {
+            row.IsSelected = true;
+            Assert(!row.IsSelected, "Read-only row accepted selection: " + row.Name);
+        }
+        session.SelectLost();
+        Assert(session.SelectedCount == 2 && session.SelectedChangeCount == 2, "Select lost included blocked values");
+        session.ClearSelection();
+        session.SelectDifferences();
+        Assert(session.SelectedCount == 3 && session.SelectedChangeCount == 3, "Eligible differences incorrect");
+        Assert(session.Preview().Count == 4, "Preview omits metadata or selected values");
+        Assert(session.ComparisonReport(false).Count == 9 && session.ComparisonReport(true).Count == 3, "Report selection incorrect");
+        Assert(session.Rows.Single(r => r.Name == "filament_settings_id").Category == ParameterCategory.Filament, "Filament category");
+        Assert(session.Rows.Single(r => r.Name == "machine_start_gcode").Category == ParameterCategory.Machine, "G-code category");
+        Assert(ParameterCatalog.Category("support_interface_filament") == ParameterCategory.Process, "Support slot classified as profile");
+        Assert(ParameterCatalog.Label("unknown_future_process") == "", "Invented unknown label");
+    });
+    Run("Selection import is atomic, CLI-compatible and rejects every invalid name", () =>
+    {
+        var (source, destination) = Pair("import");
+        var session = ComparisonSession.Load(source, destination);
+        session.ImportSelection("[\"wall_loops\"]");
+        foreach (var invalid in new[] { "[\"enable_support\",\"machine_start_gcode\"]", "[\"wall_loops\",\"wall_loops\"]", "[null]", "[]", "null", "{}", "[\"unknown\"]", "[\"layer_height\"]" })
+        {
+            Throws(() => session.ImportSelection(invalid));
+            Assert(session.Selection.SequenceEqual(new[] { "wall_loops" }), "Invalid import partially modified selection");
+        }
+        var exported = Encoding.UTF8.GetString(session.ExportSelection());
+        session.ClearSelection();
+        session.ImportSelection(exported);
+        Assert(session.Selection.SequenceEqual(new[] { "wall_loops" }), "Selection round trip failed");
+    });
+    Run("Filters and searches do not alter transfer selection or comparison reports", () =>
+    {
+        var (source, destination) = Pair("filters");
+        var session = ComparisonSession.Load(source, destination);
+        session.SelectDifferences();
+        Assert(session.Rows.Count(r => ComparisonSession.Matches(r, ParameterFilter.Selected, "")) == 3, "Selected filter");
+        Assert(session.Rows.Count(r => ComparisonSession.Matches(r, ParameterFilter.Process, "wall loops")) == 1, "Mapped label search");
+        Assert(session.Rows.Count(r => ComparisonSession.Matches(r, ParameterFilter.All, "30%")) == 1, "Complete array value search");
+        Assert(session.Rows.Count(r => ComparisonSession.Matches(r, ParameterFilter.Filament, "")) == 1, "Filament filter");
+        Assert(session.Rows.Count(r => ComparisonSession.Matches(r, ParameterFilter.Machine, "")) == 3, "Machine filter");
+        Assert(session.Rows.All(r => !ComparisonSession.Matches(r, ParameterFilter.All, "not present")), "Empty search results");
+        Assert(session.SelectedCount == 3 && session.ComparisonReport(false).Count == 9, "Filtering changed selection or hid export rows");
+        var result = session.Generate(Path.Combine(folder, "filtered-output.3mf"));
+        Assert(result.Changes.Count == 4 && result.Report.Contains("Verified "), "Independent generation verification");
+    });
+    Run("Shared model counts metadata-only restoration without inflating value changes", () =>
+    {
+        var source = Make("same-source", """{"wall_loops":"10","different_settings_to_system":["wall_loops",""]}""");
+        var destination = Make("same-destination", """{"wall_loops":"10","different_settings_to_system":["",""]}""");
+        var session = ComparisonSession.Load(source, destination);
+        session.SelectLost();
+        Assert(session.SelectedCount == 1 && session.SelectedChangeCount == 0, "Metadata-only counts");
+        Assert(session.Rows.Single(r => r.Name == "wall_loops").Status.Contains("same value"), "Metadata-only status");
+        Assert(session.Preview().Single().Parameter == Project.MetadataKey, "Metadata-only preview");
+    });
+    Run("Changed input archives require a fresh comparison before generation", () =>
+    {
+        var (source, destination) = Pair("stale");
+        var session = ComparisonSession.Load(source, destination);
+        session.SelectLost();
+        using (var zip = ZipFile.Open(source, ZipArchiveMode.Update)) zip.CreateEntry("changed-after-comparison");
+        var output = Path.Combine(folder, "stale-output.3mf");
+        Throws(() => session.Generate(output));
+        Assert(!File.Exists(output), "Stale comparison created an output");
+    });
     if (args.Length == 2)
     {
         Run("Production fixture: restores 23 lost overrides and preserves the X2D archive", () =>
@@ -114,6 +188,14 @@ try
             var changes = Project.Transfer(args[0], args[1], output, missing);
             Assert(changes.Count == 24, "Expected 23 parameter changes plus metadata");
             Assert(Project.Overrides(Project.Read(output)).Count == 26, "Expected 26 final overrides");
+            var session = ComparisonSession.Load(args[0], args[1]);
+            Assert(session.SourceSummary.PrinterModel.Contains("H3C") && session.DestinationSummary.PrinterModel.Contains("X2D"), "Summary printer fields");
+            Assert(session.DestinationSummary.StudioVersion == "02.09.02.65" && session.DestinationSummary.NozzleDiameter.Contains("0.4"), "Summary metadata");
+            session.SelectLost();
+            Assert(session.SelectedCount == 23 && session.SelectedChangeCount == 23, "Desktop production selection differs from CLI");
+            Assert(session.Preview().Count == 24, "Production preview count");
+            var desktopResult = session.Generate(Path.Combine(folder, "production-shared.3mf"));
+            Assert(Project.Compare(Project.Read(output), Project.Read(desktopResult.OutputPath)).Count == 0, "Shared desktop and CLI transfer settings differ");
         });
     }
     Console.WriteLine($"{count - failures}/{count} tests passed.");

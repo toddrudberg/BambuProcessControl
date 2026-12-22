@@ -91,7 +91,7 @@ public static class Project
         WriteNew(path, new UTF8Encoding(true).GetPreamble().Concat(Encoding.UTF8.GetBytes(csv.ToString())).ToArray());
     }
 
-    private static JsonObject Expected(JsonObject source, JsonObject destination, IReadOnlyList<string> selected)
+    public static JsonObject Expected(JsonObject source, JsonObject destination, IReadOnlyList<string> selected)
     {
         if (selected.Count == 0) throw new InvalidDataException("Select at least one process override.");
         if (selected.Distinct(StringComparer.Ordinal).Count() != selected.Count)
@@ -104,7 +104,7 @@ public static class Project
             if (key is null || !Allowed.Contains(key)) throw new InvalidDataException($"Not an allowed process parameter: {key}");
             if (!sourceOverrides.Contains(key) || !source.ContainsKey(key))
                 throw new InvalidDataException($"Not a source process override with a value: {key}");
-            if (!destination.ContainsKey(key)) throw new InvalidDataException($"Destination does not support parameter: {key}");
+            if (!destination.ContainsKey(key)) throw new InvalidDataException($"Target does not support parameter: {key}");
             expected[key] = source[key]?.DeepClone();
         }
         var additions = selected.Where(k => !destinationOverrides.Contains(k)).ToArray();
